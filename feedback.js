@@ -1,19 +1,22 @@
 /*
- * Nitro — review notes on the preview site (DEMO_MODE only).
+ * PanelPro — review notes on the preview site (DEMO_MODE only).
  * Click "Add note", click any spot on the page, write the change and press "Save note".
  * Notes are stored in a Google Sheet through an Apps Script web app (data-endpoint on the <script> tag;
  * backend in docs/feedback-apps-script.gs). No login for the reviewer.
  * Every note shows up as a numbered pin on its page/element: yellow = open, green = done
  * (Status column set to "done" in the sheet).
+ * The team answers in the sheet's "Reply" column: on a "done" note it shows as "What we did"; with Status
+ * "question" the pin turns red and a banner on every page points to it. The reviewer can reopen a done note
+ * (or answer a question): the reply is saved as a new note and the original goes back to "open".
  */
 ;(function () {
   'use strict'
   var me = document.currentScript
   var ENDPOINT = me && me.getAttribute('data-endpoint')
   if (!ENDPOINT) return
-  var CACHE_KEY = 'nf_notes_v2'
+  var CACHE_KEY = 'pp_notes_v4'
   var CACHE_MS = 30 * 1000
-  var NAME_KEY = 'nf_name'
+  var NAME_KEY = 'pp_name'
   var BASE = (function () {
     var src = (me && me.getAttribute('src')) || ''
     var m = src.match(/^(\/.*?)\/?feedback\.js/)
@@ -74,6 +77,23 @@
     '.nf-panel .nf-t{display:block;font-weight:600;color:var(--nf-ink);margin:2px 0}' +
     '.nf-panel .nf-empty{padding:16px 14px;color:var(--nf-mut)}' +
     '.nf-panel label{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--nf-mut);cursor:pointer}' +
+    '.nf-pin--ask{background:#dc2626;color:#fff;animation:nf-pulse 1.6s ease-out infinite}' +
+    '@keyframes nf-pulse{0%{box-shadow:0 2px 0 2px var(--nf-ink),0 0 0 0 rgba(220,38,38,.7)}100%{box-shadow:0 2px 0 2px var(--nf-ink),0 0 0 18px rgba(220,38,38,0)}}' +
+    '.nf-tag--ask{background:#dc2626;color:#fff}' +
+    '.nf-ask{position:fixed;left:50%;top:88px;transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;gap:10px;background:#b91c1c;color:#fff;padding:6px 6px 6px 16px;border-radius:999px;box-shadow:0 10px 28px rgba(0,0,0,.35);max-width:calc(100vw - 24px)}' +
+    '.nf-ask__txt{font-weight:600;font-size:14px;line-height:1.25}' +
+    '.nf-ask__dot{flex:none;width:10px;height:10px;border-radius:50%;background:#fff;animation:nf-blink 1.2s ease-in-out infinite}' +
+    '@keyframes nf-blink{50%{opacity:.25}}' +
+    '.nf-ask .nf-btn--view{background:#fff;color:#b91c1c}' +
+    '.nf-ask .nf-btn--x{padding:8px 10px;color:#fff;opacity:.8}' +
+    '@media (max-width:599px){.nf-ask{top:auto;bottom:140px;left:12px;right:12px;transform:none}.nf-ask__more{display:none}}' +
+    'html.nf-picking .nf-ask{display:none}' +
+    '.nf-reply{background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;margin:8px 0 10px}' +
+    '.nf-reply b{display:block;font-size:12px;color:#b91c1c;margin-bottom:4px;text-transform:uppercase;letter-spacing:.04em}' +
+    '.nf-reply p{margin:0}' +
+    '.nf-reply--done{background:#f0fdf4;border-color:#bbf7d0}.nf-reply--done b{color:#15803d}' +
+    '.nf-reply--info{background:#f9fafb;border-color:var(--nf-line)}.nf-reply--info b{color:var(--nf-mut)}' +
+    '.nf-row--split{justify-content:space-between}' +
     '.nf-flash{animation:nf-flash 1.2s ease-out 2}' +
     '@keyframes nf-flash{0%{box-shadow:0 0 0 0 rgba(250,204,21,.9)}100%{box-shadow:0 0 0 18px rgba(250,204,21,0)}}'
 
@@ -141,11 +161,13 @@
   // ---------- backend (Google Sheet via Apps Script) ----------
   function fromRow(r) {
     if (!r || r.ID === '' || r.ID == null) return null
-    return {
-      n: r.ID, note: String(r.Note || ''), done: String(r.Status).toLowerCase().trim() === 'done',
-      user: clean(r.Name, 40), at: r.Created,
+    var st = String(r.Status || '').toLowerCase().trim()
+    var it = {
+      n: r.ID, note: String(r.Note || ''), done: st === 'done', ask: st === 'question',
+      reply: String(r.Reply || '').trim(), user: clean(r.Name, 40), at: r.Created,
       meta: { path: String(r.Page || ''), sel: String(r.Selector || ''), text: String(r.Text || ''), x: Number(r.X), y: Number(r.Y) },
     }
+    return it
   }
   function loadNotes(force) {
     try {
@@ -237,7 +259,7 @@
     compose(el, fx, fy, e.pageX, e.pageY)
   }
 
-  function compose(el, fx, fy, px, py) {
+  function compose(el, fx, fy, px, py, prefix, reopen) {
     draftPin = h('span', { class: 'nf-pin nf-pin--new', 'aria-hidden': 'true', text: '+' })
     draftPin.style.left = px + 'px'
     draftPin.style.top = py + 'px'
@@ -248,7 +270,8 @@
     var ta = h('textarea', { placeholder: 'What should change here?', 'aria-label': 'Your note', maxlength: '4000' })
     var send = h('button', { class: 'nf-btn nf-btn--primary', type: 'button', disabled: true }, ['Save note'])
     var err = h('div', { class: 'nf-err', role: 'alert' })
-    ta.addEventListener('input', function () { send.disabled = !ta.value.trim() })
+    if (prefix) ta.value = prefix
+    ta.addEventListener('input', function () { send.disabled = !ta.value.trim() || ta.value.trim() === (prefix || '').trim() })
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ta.value.trim()) send.click() })
     send.addEventListener('click', function () {
       var who = clean(name.value, 80)
@@ -258,13 +281,15 @@
         text: clean(el.innerText || el.textContent, 60), x: +fx.toFixed(3), y: +fy.toFixed(3),
         screen: innerWidth + '×' + innerHeight + (innerWidth < 900 ? ' mobile' : ' desktop'),
       }
+      if (reopen != null) payload.reopen = reopen
       send.disabled = true
       send.textContent = 'Saving…'
       err.textContent = ''
       saveNote(payload).then(
         function (d) {
           try { sessionStorage.removeItem(CACHE_KEY) } catch (e) {}
-          notes.push({ n: d.id, note: payload.note, done: false, user: who, at: d.created, meta: { path: payload.page, sel: payload.selector, text: payload.text, x: payload.x, y: payload.y } })
+          if (d.reopened != null) notes.forEach(function (o) { if (String(o.n) === String(d.reopened)) { o.done = false; o.ask = false } })
+          notes.push({ n: d.id, note: payload.note, done: false, reply: '', ask: false, user: who, at: d.created, meta: { path: payload.page, sel: payload.selector, text: payload.text, x: payload.x, y: payload.y } })
           closePop()
           refreshCount()
           renderPins()
@@ -279,14 +304,14 @@
       )
     })
     openPop(px, py, [
-      h('h4', { text: 'New note' }),
+      h('h4', { text: reopen != null ? 'Reply to #' + reopen + ' (reopens it)' : 'New note' }),
       h('div', { class: 'nf-quote', text: describe(el) }),
       name,
       ta,
       err,
       h('div', { class: 'nf-row' }, [h('button', { class: 'nf-btn', type: 'button', onclick: function () { closePop() } }, ['Cancel']), send]),
     ])
-    setTimeout(function () { (name.value ? ta : name).focus() }, 0)
+    setTimeout(function () { var f = name.value ? ta : name; f.focus(); if (f === ta) ta.setSelectionRange(ta.value.length, ta.value.length) }, 0)
   }
 
   function openPop(px, py, kids) {
@@ -313,12 +338,40 @@
     if (pinsLayer) pinsLayer.hidden = !showPins && !draftPin
   }
 
+  function tagFor(it, numbered) {
+    return h('span', { class: 'nf-tag' + (it.done ? ' nf-tag--done' : it.ask ? ' nf-tag--ask' : ''), text: it.done ? 'Done' : it.ask ? 'Question for you' : numbered ? '#' + it.n : 'Open' })
+  }
   function showNote(it, px, py) {
     var when = it.at ? new Date(it.at) : null
+    var meta = h('small', { text: [it.user, when && !isNaN(when) ? when.toLocaleDateString('en-US') : ''].filter(Boolean).join(' · ') })
+    var el = find(it.meta)
+    // the reviewer's reply lands next to the original pin and reopens the original note
+    function reply() { compose(el, Math.min(1, (it.meta.x || 0.5) + 0.04), it.meta.y, px, py, 'Re #' + it.n + ': ', it.n) }
+    if (it.ask)
+      return openPop(px, py, [
+        h('h4', {}, [tagFor(it), '#' + it.n]),
+        h('div', { class: 'nf-reply' }, [h('b', { text: 'Question from the web team' }), h('p', { text: it.reply })]),
+        h('div', { class: 'nf-quote', text: it.note }),
+        h('div', { class: 'nf-row nf-row--split' }, [
+          h('span', { class: 'nf-mut', text: 'Your answer is saved as a new note.' }),
+          el ? h('button', { class: 'nf-btn nf-btn--primary', type: 'button', onclick: reply }, ['Answer']) : null,
+        ]),
+      ])
+    if (it.done)
+      return openPop(px, py, [
+        h('h4', {}, [tagFor(it), '#' + it.n]),
+        h('div', { class: 'nf-quote', text: it.note }),
+        h('div', { class: 'nf-reply nf-reply--done' }, [h('b', { text: 'What we did' }), h('p', { text: it.reply || 'Marked as done.' })]),
+        h('div', { class: 'nf-row nf-row--split' }, [
+          meta,
+          el ? h('button', { class: 'nf-btn', type: 'button', title: 'Add a reply and move this request back to open', onclick: reply }, ['Not quite? Reopen']) : null,
+        ]),
+      ])
     openPop(px, py, [
-      h('h4', {}, [h('span', { class: 'nf-tag' + (it.done ? ' nf-tag--done' : ''), text: it.done ? 'Done' : 'Open' }), '#' + it.n]),
+      h('h4', {}, [tagFor(it), '#' + it.n]),
       h('p', { text: it.note }),
-      h('small', { text: [it.user, when && !isNaN(when) ? when.toLocaleDateString('en-US') : ''].filter(Boolean).join(' · ') }),
+      it.reply ? h('div', { class: 'nf-reply nf-reply--info' }, [h('b', { text: 'Last reply from the web team' }), h('p', { text: it.reply })]) : null,
+      meta,
     ])
   }
 
@@ -334,7 +387,7 @@
       it._pos = pos
       it._pin = null
       if (!pos) return
-      var pin = h('button', { class: 'nf-pin' + (it.done ? ' nf-pin--done' : ''), type: 'button', 'aria-label': 'Note #' + it.n + (it.done ? ' (done)' : ''), title: clean(it.note, 80), text: it.done ? '✓' : String(it.n) })
+      var pin = h('button', { class: 'nf-pin' + (it.done ? ' nf-pin--done' : it.ask ? ' nf-pin--ask' : ''), type: 'button', 'aria-label': 'Note #' + it.n + (it.done ? ' (done)' : it.ask ? ' (question for you)' : ''), title: clean(it.ask ? it.reply : it.note, 80), text: it.done ? '✓' : it.ask ? '?' : String(it.n) })
       pin.style.left = pos.x + 'px'
       pin.style.top = pos.y + 'px'
       pin.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); showNote(it, pos.x, pos.y) })
@@ -356,8 +409,8 @@
     var ul = h('ul')
     mine.forEach(function (it) {
       ul.appendChild(h('li', {}, [h('button', { type: 'button', onclick: function () { focusNote(it) } }, [
-        h('span', { class: 'nf-tag' + (it.done ? ' nf-tag--done' : ''), text: it.done ? 'Done' : '#' + it.n }),
-        h('span', { class: 'nf-t', text: clean(it.note, 140) }),
+        tagFor(it, true),
+        h('span', { class: 'nf-t', text: clean(it.ask ? it.reply : it.note, 140) }),
         h('span', { class: 'nf-mut', text: it._pos ? it.user : 'Element not found on this page anymore' }),
       ])]))
     })
@@ -369,25 +422,56 @@
     document.body.appendChild(panel)
     listBtn.setAttribute('aria-expanded', 'true')
   }
-  function focusNote(it) {
+  function focusNote(it, open) {
     closePanel()
     showPins = true
     renderPins()
     if (!it._pos) return
     scrollTo({ top: Math.max(0, it._pos.y - innerHeight / 3), behavior: 'smooth' })
     if (it._pin) { it._pin.classList.remove('nf-flash'); void it._pin.offsetWidth; it._pin.classList.add('nf-flash') }
+    if (open) setTimeout(function () { renderPins(); if (it._pos) showNote(it, it._pos.x, it._pos.y) }, 700)
+  }
+
+  // ---------- questions for the reviewer: banner on every page ----------
+  var askBar
+  function hrefFor(it) { return BASE + it.meta.path + '#nf-' + it.n }
+  function renderAsk() {
+    if (askBar) askBar.remove()
+    askBar = null
+    var asks = notes.filter(function (i) { return i.ask })
+    var key = asks.map(function (i) { return i.n }).join(',')
+    if (!asks.length || store('nf_ask_hide') === key) return
+    var first = asks.filter(function (i) { return i.meta.path === pagePath() })[0] || asks[0]
+    var n = asks.length
+    askBar = h('div', { class: 'nf-root' }, [h('div', { class: 'nf-ask', role: 'status' }, [
+      h('span', { class: 'nf-ask__dot', 'aria-hidden': 'true' }),
+      h('span', { class: 'nf-ask__txt' }, [n + (n > 1 ? ' questions need' : ' question needs') + ' your answer', h('span', { class: 'nf-ask__more', text: ' · from the web team' })]),
+      h('a', { class: 'nf-btn nf-btn--view', href: hrefFor(first), onclick: function (e) {
+        if (first.meta.path !== pagePath()) return
+        e.preventDefault(); focusNote(first, true)
+      } }, [n > 1 ? 'See first' : 'See it']),
+      h('button', { class: 'nf-btn nf-btn--x', type: 'button', 'aria-label': 'Hide until there is a new question', title: 'Hide', onclick: function () { store('nf_ask_hide', key); renderAsk() } }, ['✕']),
+    ])])
+    document.body.appendChild(askBar)
+  }
+  function fromHash() {
+    var m = location.hash.match(/^#nf-(\d+)$/)
+    if (!m) return
+    var it = here().filter(function (i) { return String(i.n) === m[1] })[0]
+    if (it) setTimeout(function () { focusNote(it, true) }, 600)
   }
 
   function refreshCount() {
     var openN = here().filter(function (i) { return !i.done }).length
     countEl.textContent = String(openN)
+    renderAsk()
     countEl.title = openN + ' open on this page · ' + notes.length + ' total'
   }
 
   function init() {
     build()
     loadNotes().then(
-      function (l) { notes = l; refreshCount(); renderPins() },
+      function (l) { notes = l; refreshCount(); renderPins(); fromHash() },
       function () { countEl.textContent = '!'; countEl.title = 'Could not load notes' },
     )
     // pins follow layout changes (fonts, images, scroll-in animations, resize)
