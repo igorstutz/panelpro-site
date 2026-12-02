@@ -1,0 +1,403 @@
+/*
+ * Nitro — review notes on the preview site (DEMO_MODE only).
+ * Click "Add note", click any spot on the page, write the change and press "Save note".
+ * Notes are stored in a Google Sheet through an Apps Script web app (data-endpoint on the <script> tag;
+ * backend in docs/feedback-apps-script.gs). No login for the reviewer.
+ * Every note shows up as a numbered pin on its page/element: yellow = open, green = done
+ * (Status column set to "done" in the sheet).
+ */
+;(function () {
+  'use strict'
+  var me = document.currentScript
+  var ENDPOINT = me && me.getAttribute('data-endpoint')
+  if (!ENDPOINT) return
+  var CACHE_KEY = 'nf_notes_v2'
+  var CACHE_MS = 30 * 1000
+  var NAME_KEY = 'nf_name'
+  var BASE = (function () {
+    var src = (me && me.getAttribute('src')) || ''
+    var m = src.match(/^(\/.*?)\/?feedback\.js/)
+    return m ? m[1].replace(/\/$/, '') : ''
+  })()
+
+  function pagePath(p) {
+    p = p || location.pathname
+    if (BASE && p.indexOf(BASE) === 0) p = p.slice(BASE.length) || '/'
+    if (p.charAt(p.length - 1) !== '/' && p.indexOf('.') < 0) p += '/'
+    return p
+  }
+
+  // ---------- styles ----------
+  var css =
+    '.nf-root{--nf-y:#facc15;--nf-g:#22c55e;--nf-ink:#111827;--nf-bg:#fff;--nf-mut:#6b7280;--nf-line:#e5e7eb;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--nf-ink)}' +
+    '.nf-root *{box-sizing:border-box}' +
+    '.nf-bar{position:fixed;left:16px;bottom:16px;z-index:2147483000;display:flex;gap:6px;align-items:center;background:var(--nf-ink);color:#fff;border-radius:999px;padding:5px;box-shadow:0 8px 24px rgba(0,0,0,.28)}' +
+    '@media (max-width:899px){.nf-bar{bottom:84px;left:12px}}' +
+    '.nf-btn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;font-weight:600;font-size:13px;line-height:1;color:#fff;white-space:nowrap}' +
+    '.nf-btn:focus-visible{outline:2px solid var(--nf-y);outline-offset:2px}' +
+    '.nf-btn--add{background:var(--nf-y);color:var(--nf-ink)}' +
+    '.nf-btn--add[aria-pressed=true]{background:#fff}' +
+    '.nf-btn:hover{filter:brightness(1.08)}' +
+    '.nf-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:rgba(255,255,255,.16);font-size:12px}' +
+    '.nf-hint{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:2147483001;background:var(--nf-ink);color:#fff;padding:10px 16px;border-radius:999px;font-weight:600;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.28);max-width:calc(100vw - 32px);text-align:center}' +
+    '.nf-hl{position:absolute;z-index:2147482998;pointer-events:none;border:2px dashed var(--nf-y);background:rgba(250,204,21,.12);border-radius:4px;transition:all .06s}' +
+    'html.nf-picking,html.nf-picking *{cursor:crosshair!important}' +
+    '.nf-pins{position:absolute;left:0;top:0;width:0;height:0;z-index:2147482999}' +
+    '.nf-pins[hidden]{display:none}' +
+    '.nf-pin{all:unset;position:absolute;cursor:pointer;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50% 50% 50% 4px;display:grid;place-items:center;background:var(--nf-y);color:var(--nf-ink);font:700 12px/1 system-ui,sans-serif;box-shadow:0 2px 0 2px var(--nf-ink),0 6px 14px rgba(0,0,0,.3)}' +
+    '.nf-pin--done{background:var(--nf-g);color:#fff}' +
+    '.nf-pin--new{background:#fff;outline:2px dashed var(--nf-ink)}' +
+    '.nf-pin:focus-visible{outline:3px solid #2563eb}' +
+    '.nf-pop{position:absolute;z-index:2147483002;width:330px;max-width:calc(100vw - 24px);background:var(--nf-bg);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.3);border:1px solid var(--nf-line);padding:14px}' +
+    '.nf-pop h4{margin:0 0 6px;font:700 14px/1.3 system-ui,sans-serif;color:var(--nf-ink)}' +
+    '.nf-pop p{margin:0 0 8px;color:var(--nf-ink);white-space:pre-wrap;word-break:break-word}' +
+    '.nf-pop small,.nf-mut{color:var(--nf-mut);font-size:12px}' +
+    '.nf-pop textarea,.nf-pop input{display:block;width:100%;border:1px solid #d1d5db;border-radius:8px;padding:9px 10px;font:14px/1.45 system-ui,sans-serif;color:var(--nf-ink);background:#fff}' +
+    '.nf-pop textarea{min-height:110px;resize:vertical}' +
+    '.nf-pop input{margin-bottom:8px}' +
+    '.nf-pop textarea:focus,.nf-pop input:focus{outline:2px solid var(--nf-y);border-color:var(--nf-ink)}' +
+    '.nf-row{display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:10px;flex-wrap:wrap}' +
+    '.nf-err{color:#b91c1c;font-size:12px;margin-top:8px}' +
+    '.nf-pop .nf-btn{color:var(--nf-ink);border:1px solid var(--nf-line)}' +
+    '.nf-pop .nf-btn--primary{background:var(--nf-ink);color:#fff;border-color:var(--nf-ink)}' +
+    '.nf-pop .nf-btn--primary[disabled]{opacity:.4;pointer-events:none}' +
+    '.nf-tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:var(--nf-y);color:var(--nf-ink);margin-right:6px}' +
+    '.nf-tag--done{background:var(--nf-g);color:#fff}' +
+    '.nf-quote{border-left:3px solid var(--nf-line);padding:2px 0 2px 8px;margin:0 0 10px;color:var(--nf-mut);font-size:12px;max-height:3.2em;overflow:hidden}' +
+    '.nf-panel{position:fixed;left:16px;bottom:72px;z-index:2147483001;width:340px;max-width:calc(100vw - 32px);max-height:min(60vh,520px);overflow:auto;background:#fff;border-radius:12px;border:1px solid var(--nf-line);box-shadow:0 16px 40px rgba(0,0,0,.3)}' +
+    '@media (max-width:899px){.nf-panel{bottom:140px;left:12px}}' +
+    '.nf-panel header{position:sticky;top:0;background:#fff;padding:12px 14px;border-bottom:1px solid var(--nf-line);display:flex;justify-content:space-between;align-items:center;gap:8px}' +
+    '.nf-panel header b{font-size:14px}' +
+    '.nf-panel ul{list-style:none;margin:0;padding:6px}' +
+    '.nf-panel li button{all:unset;cursor:pointer;display:block;width:100%;padding:10px;border-radius:8px}' +
+    '.nf-panel li button:hover,.nf-panel li button:focus-visible{background:#f3f4f6}' +
+    '.nf-panel .nf-t{display:block;font-weight:600;color:var(--nf-ink);margin:2px 0}' +
+    '.nf-panel .nf-empty{padding:16px 14px;color:var(--nf-mut)}' +
+    '.nf-panel label{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--nf-mut);cursor:pointer}' +
+    '.nf-flash{animation:nf-flash 1.2s ease-out 2}' +
+    '@keyframes nf-flash{0%{box-shadow:0 0 0 0 rgba(250,204,21,.9)}100%{box-shadow:0 0 0 18px rgba(250,204,21,0)}}'
+
+  // ---------- helpers ----------
+  function h(tag, attrs, kids) {
+    var el = document.createElement(tag)
+    if (attrs) for (var k in attrs) {
+      if (k === 'text') el.textContent = attrs[k]
+      else if (k === 'class') el.className = attrs[k]
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), attrs[k])
+      else if (attrs[k] != null && attrs[k] !== false) el.setAttribute(k, attrs[k] === true ? '' : attrs[k])
+    }
+    ;(kids || []).forEach(function (c) { if (c) el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c) })
+    return el
+  }
+  function ours(el) { return el && el.closest && el.closest('.nf-root') }
+  function clean(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return n && s.length > n ? s.slice(0, n - 1) + '…' : s }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v) } catch (e) { return '' } }
+
+  function cssPath(el) {
+    var parts = []
+    while (el && el.nodeType === 1 && el !== document.body && el !== document.documentElement) {
+      if (el.id && /^[A-Za-z][\w-]*$/.test(el.id) && document.querySelectorAll('#' + el.id).length === 1) {
+        parts.unshift('#' + el.id)
+        break
+      }
+      var tag = el.tagName.toLowerCase(), i = 1, s = el
+      while ((s = s.previousElementSibling)) if (s.tagName === el.tagName) i++
+      parts.unshift(tag + ':nth-of-type(' + i + ')')
+      el = el.parentElement
+    }
+    if (!parts.length || parts[0].charAt(0) !== '#') parts.unshift('body')
+    return parts.join(' > ')
+  }
+  function describe(el) {
+    var t = clean(el.getAttribute('aria-label') || el.alt || el.innerText || el.textContent, 90)
+    var tag = el.tagName.toLowerCase()
+    return t ? tag + ' — “' + t + '”' : tag
+  }
+  function visible(el) { var r = el.getBoundingClientRect(); return !!(r.width || r.height) }
+  // innerText follows CSS (uppercase, hidden submenus); textContent doesn't — accept either, ignoring case
+  function sameText(el, want, n) {
+    want = want.toLowerCase().slice(0, n || 60)
+    return [el.innerText, el.textContent].some(function (t) { return clean(t, 60).toLowerCase().slice(0, n || 60) === want })
+  }
+  function find(meta) {
+    var el = null
+    try { el = meta.sel ? document.querySelector(meta.sel) : null } catch (e) {}
+    if (el && meta.text && !sameText(el, meta.text, 20)) {
+      // the structure moved: try matching by text among visible same-tag elements
+      var tag = (meta.sel.match(/([a-z0-9]+):nth-of-type\(\d+\)$/) || [])[1]
+      if (tag) {
+        var all = document.getElementsByTagName(tag)
+        for (var i = 0; i < all.length; i++) if (all[i] !== el && visible(all[i]) && sameText(all[i], meta.text)) return all[i]
+      }
+    }
+    return el
+  }
+  function docXY(el, fx, fy) {
+    var r = el.getBoundingClientRect()
+    if (!r.width && !r.height) return null
+    return { x: r.left + scrollX + r.width * (fx == null ? 0.5 : fx), y: r.top + scrollY + r.height * (fy == null ? 0.5 : fy) }
+  }
+
+  // ---------- backend (Google Sheet via Apps Script) ----------
+  function fromRow(r) {
+    if (!r || r.ID === '' || r.ID == null) return null
+    return {
+      n: r.ID, note: String(r.Note || ''), done: String(r.Status).toLowerCase().trim() === 'done',
+      user: clean(r.Name, 40), at: r.Created,
+      meta: { path: String(r.Page || ''), sel: String(r.Selector || ''), text: String(r.Text || ''), x: Number(r.X), y: Number(r.Y) },
+    }
+  }
+  function loadNotes(force) {
+    try {
+      var c = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null')
+      if (!force && c && Date.now() - c.t < CACHE_MS) return Promise.resolve(c.list)
+    } catch (e) {}
+    return fetch(ENDPOINT, { redirect: 'follow' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json() })
+      .then(function (d) {
+        var list = ((d && d.notes) || []).map(fromRow).filter(Boolean)
+        try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), list: list })) } catch (e) {}
+        return list
+      })
+  }
+  function saveNote(payload) {
+    // text/plain keeps it a "simple" request (no CORS preflight, which Apps Script doesn't answer)
+    return fetch(ENDPOINT, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json() })
+      .then(function (d) { if (!d || !d.ok) throw new Error((d && d.error) || 'save_failed'); return d })
+  }
+
+  // ---------- UI ----------
+  var root, addBtn, listBtn, countEl, pinsLayer, hl, hint, pop, panel
+  var picking = false, notes = [], showPins = true, draftPin = null
+
+  function build() {
+    document.head.appendChild(h('style', { text: css }))
+    root = h('div', { class: 'nf-root' })
+    pinsLayer = h('div', { class: 'nf-pins' })
+    addBtn = h('button', { class: 'nf-btn nf-btn--add', type: 'button', 'aria-pressed': 'false', onclick: togglePick }, ['＋ Add note'])
+    countEl = h('span', { class: 'nf-count', text: '…' })
+    listBtn = h('button', { class: 'nf-btn', type: 'button', 'aria-expanded': 'false', onclick: togglePanel }, ['Notes ', countEl])
+    root.appendChild(pinsLayer)
+    root.appendChild(h('div', { class: 'nf-bar', role: 'toolbar', 'aria-label': 'Review notes' }, [addBtn, listBtn]))
+    document.body.appendChild(root)
+  }
+
+  var BLOCKED = ['mousedown', 'pointerdown', 'submit']
+  function togglePick() { picking ? stopPick() : startPick() }
+  function startPick() {
+    closePop(); closePanel()
+    picking = true
+    addBtn.setAttribute('aria-pressed', 'true')
+    addBtn.textContent = '✕ Cancel'
+    document.documentElement.classList.add('nf-picking')
+    hint = h('div', { class: 'nf-root' }, [h('div', { class: 'nf-hint', role: 'status', text: 'Click the spot you want to change — Esc to cancel' })])
+    hl = h('div', { class: 'nf-hl nf-root' })
+    document.body.appendChild(hint)
+    document.body.appendChild(hl)
+    document.addEventListener('mousemove', onMove, true)
+    document.addEventListener('click', onPick, true)
+    document.addEventListener('keydown', onKey, true)
+    BLOCKED.forEach(function (t) { document.addEventListener(t, block, { capture: true, passive: false }) })
+  }
+  function stopPick() {
+    picking = false
+    addBtn.setAttribute('aria-pressed', 'false')
+    addBtn.textContent = '＋ Add note'
+    document.documentElement.classList.remove('nf-picking')
+    if (hint) hint.remove()
+    if (hl) hl.remove()
+    hint = hl = null
+    document.removeEventListener('mousemove', onMove, true)
+    document.removeEventListener('click', onPick, true)
+    document.removeEventListener('keydown', onKey, true)
+    BLOCKED.forEach(function (t) { document.removeEventListener(t, block, { capture: true }) })
+  }
+  function block(e) { if (!ours(e.target)) { e.preventDefault(); e.stopPropagation() } }
+  function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); stopPick() } }
+  function onMove(e) {
+    var el = e.target
+    if (!hl || ours(el) || el === document.body || el === document.documentElement) { if (hl) hl.style.display = 'none'; return }
+    var r = el.getBoundingClientRect()
+    hl.style.display = 'block'
+    hl.style.left = r.left + scrollX - 3 + 'px'
+    hl.style.top = r.top + scrollY - 3 + 'px'
+    hl.style.width = r.width + 6 + 'px'
+    hl.style.height = r.height + 6 + 'px'
+  }
+  function onPick(e) {
+    if (ours(e.target)) return
+    e.preventDefault(); e.stopPropagation()
+    var el = e.target
+    if (el === document.documentElement) el = document.body
+    var r = el.getBoundingClientRect()
+    var fx = r.width ? Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) : 0.5
+    var fy = r.height ? Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) : 0.5
+    stopPick()
+    compose(el, fx, fy, e.pageX, e.pageY)
+  }
+
+  function compose(el, fx, fy, px, py) {
+    draftPin = h('span', { class: 'nf-pin nf-pin--new', 'aria-hidden': 'true', text: '+' })
+    draftPin.style.left = px + 'px'
+    draftPin.style.top = py + 'px'
+    pinsLayer.hidden = false
+    pinsLayer.appendChild(draftPin)
+    var name = h('input', { type: 'text', placeholder: 'Your name', 'aria-label': 'Your name', maxlength: '80', autocomplete: 'name' })
+    name.value = store(NAME_KEY)
+    var ta = h('textarea', { placeholder: 'What should change here?', 'aria-label': 'Your note', maxlength: '4000' })
+    var send = h('button', { class: 'nf-btn nf-btn--primary', type: 'button', disabled: true }, ['Save note'])
+    var err = h('div', { class: 'nf-err', role: 'alert' })
+    ta.addEventListener('input', function () { send.disabled = !ta.value.trim() })
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ta.value.trim()) send.click() })
+    send.addEventListener('click', function () {
+      var who = clean(name.value, 80)
+      if (who) store(NAME_KEY, who)
+      var payload = {
+        name: who, page: pagePath(), note: ta.value.trim(), element: describe(el), selector: cssPath(el),
+        text: clean(el.innerText || el.textContent, 60), x: +fx.toFixed(3), y: +fy.toFixed(3),
+        screen: innerWidth + '×' + innerHeight + (innerWidth < 900 ? ' mobile' : ' desktop'),
+      }
+      send.disabled = true
+      send.textContent = 'Saving…'
+      err.textContent = ''
+      saveNote(payload).then(
+        function (d) {
+          try { sessionStorage.removeItem(CACHE_KEY) } catch (e) {}
+          notes.push({ n: d.id, note: payload.note, done: false, user: who, at: d.created, meta: { path: payload.page, sel: payload.selector, text: payload.text, x: payload.x, y: payload.y } })
+          closePop()
+          refreshCount()
+          renderPins()
+          var it = notes[notes.length - 1]
+          if (it._pin) { it._pin.classList.add('nf-flash') }
+        },
+        function () {
+          send.disabled = false
+          send.textContent = 'Save note'
+          err.textContent = 'Could not save. Check your connection and try again.'
+        },
+      )
+    })
+    openPop(px, py, [
+      h('h4', { text: 'New note' }),
+      h('div', { class: 'nf-quote', text: describe(el) }),
+      name,
+      ta,
+      err,
+      h('div', { class: 'nf-row' }, [h('button', { class: 'nf-btn', type: 'button', onclick: function () { closePop() } }, ['Cancel']), send]),
+    ])
+    setTimeout(function () { (name.value ? ta : name).focus() }, 0)
+  }
+
+  function openPop(px, py, kids) {
+    closePop(true)
+    pop = h('div', { class: 'nf-pop nf-root', role: 'dialog', 'aria-label': 'Review note' }, kids)
+    document.body.appendChild(pop)
+    var w = pop.offsetWidth, hgt = pop.offsetHeight
+    var x = Math.min(Math.max(scrollX + 12, px + 18), scrollX + innerWidth - w - 12)
+    var y = py + 18
+    if (y + hgt > scrollY + innerHeight - 12) y = Math.max(scrollY + 12, py - hgt - 18)
+    pop.style.left = x + 'px'
+    pop.style.top = y + 'px'
+    document.addEventListener('keydown', popKey, true)
+    setTimeout(function () { document.addEventListener('mousedown', popOutside, true) }, 0)
+  }
+  function popKey(e) { if (e.key === 'Escape') closePop() }
+  function popOutside(e) { if (pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('.nf-pin'))) closePop() }
+  function closePop(keepDraft) {
+    if (pop) pop.remove()
+    pop = null
+    if (keepDraft !== true && draftPin) { draftPin.remove(); draftPin = null }
+    document.removeEventListener('keydown', popKey, true)
+    document.removeEventListener('mousedown', popOutside, true)
+    if (pinsLayer) pinsLayer.hidden = !showPins && !draftPin
+  }
+
+  function showNote(it, px, py) {
+    var when = it.at ? new Date(it.at) : null
+    openPop(px, py, [
+      h('h4', {}, [h('span', { class: 'nf-tag' + (it.done ? ' nf-tag--done' : ''), text: it.done ? 'Done' : 'Open' }), '#' + it.n]),
+      h('p', { text: it.note }),
+      h('small', { text: [it.user, when && !isNaN(when) ? when.toLocaleDateString('en-US') : ''].filter(Boolean).join(' · ') }),
+    ])
+  }
+
+  function here() { var p = pagePath(); return notes.filter(function (i) { return i.meta.path === p }) }
+
+  function renderPins() {
+    if (!pinsLayer) return
+    Array.prototype.slice.call(pinsLayer.querySelectorAll('.nf-pin:not(.nf-pin--new)')).forEach(function (p) { p.remove() })
+    pinsLayer.hidden = !showPins && !draftPin
+    here().forEach(function (it) {
+      var el = find(it.meta)
+      var pos = el && docXY(el, it.meta.x, it.meta.y)
+      it._pos = pos
+      it._pin = null
+      if (!pos) return
+      var pin = h('button', { class: 'nf-pin' + (it.done ? ' nf-pin--done' : ''), type: 'button', 'aria-label': 'Note #' + it.n + (it.done ? ' (done)' : ''), title: clean(it.note, 80), text: it.done ? '✓' : String(it.n) })
+      pin.style.left = pos.x + 'px'
+      pin.style.top = pos.y + 'px'
+      pin.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); showNote(it, pos.x, pos.y) })
+      it._pin = pin
+      pinsLayer.appendChild(pin)
+    })
+  }
+
+  function togglePanel() { panel ? closePanel() : openPanel() }
+  function closePanel() { if (panel) panel.remove(); panel = null; if (listBtn) listBtn.setAttribute('aria-expanded', 'false') }
+  function openPanel() {
+    closePop()
+    var mine = here()
+    var others = notes.length - mine.length
+    var openN = mine.filter(function (i) { return !i.done }).length
+    var toggle = h('input', { type: 'checkbox' })
+    toggle.checked = showPins
+    toggle.addEventListener('change', function () { showPins = toggle.checked; renderPins() })
+    var ul = h('ul')
+    mine.forEach(function (it) {
+      ul.appendChild(h('li', {}, [h('button', { type: 'button', onclick: function () { focusNote(it) } }, [
+        h('span', { class: 'nf-tag' + (it.done ? ' nf-tag--done' : ''), text: it.done ? 'Done' : '#' + it.n }),
+        h('span', { class: 'nf-t', text: clean(it.note, 140) }),
+        h('span', { class: 'nf-mut', text: it._pos ? it.user : 'Element not found on this page anymore' }),
+      ])]))
+    })
+    panel = h('div', { class: 'nf-panel nf-root', role: 'dialog', 'aria-label': 'Notes on this page' }, [
+      h('header', {}, [h('b', { text: 'This page · ' + openN + ' open' }), h('label', {}, [toggle, 'Show pins'])]),
+      mine.length ? ul : h('div', { class: 'nf-empty', text: 'No notes on this page yet. Use “Add note” to leave one.' }),
+      others > 0 ? h('div', { class: 'nf-empty', text: others + ' more note(s) on other pages.' }) : null,
+    ])
+    document.body.appendChild(panel)
+    listBtn.setAttribute('aria-expanded', 'true')
+  }
+  function focusNote(it) {
+    closePanel()
+    showPins = true
+    renderPins()
+    if (!it._pos) return
+    scrollTo({ top: Math.max(0, it._pos.y - innerHeight / 3), behavior: 'smooth' })
+    if (it._pin) { it._pin.classList.remove('nf-flash'); void it._pin.offsetWidth; it._pin.classList.add('nf-flash') }
+  }
+
+  function refreshCount() {
+    var openN = here().filter(function (i) { return !i.done }).length
+    countEl.textContent = String(openN)
+    countEl.title = openN + ' open on this page · ' + notes.length + ' total'
+  }
+
+  function init() {
+    build()
+    loadNotes().then(
+      function (l) { notes = l; refreshCount(); renderPins() },
+      function () { countEl.textContent = '!'; countEl.title = 'Could not load notes' },
+    )
+    // pins follow layout changes (fonts, images, scroll-in animations, resize)
+    var t
+    function relayout() { clearTimeout(t); t = setTimeout(renderPins, 120) }
+    addEventListener('resize', relayout)
+    addEventListener('load', relayout)
+    if (window.ResizeObserver) new ResizeObserver(relayout).observe(document.body)
+    setTimeout(relayout, 1500)
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init)
+  else init()
+})()

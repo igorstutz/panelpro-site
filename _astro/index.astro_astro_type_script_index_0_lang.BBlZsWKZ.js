@@ -1,0 +1,22 @@
+import{a as e,c as t,l as n,o as r,s as i,u as a}from"./cart.CV3ckl7O.js";import{t as o}from"./pricing.B6YMFijl.js";var s=document.querySelector(`[data-cart-page]`),c=e=>s.querySelector(e),l=e=>e.replace(/[&<>"']/g,e=>({"&":`&amp;`,"<":`&lt;`,">":`&gt;`,'"':`&quot;`,"'":`&#39;`})[e]),u=0;async function d(){let t=r();if(c(`[data-empty]`).hidden=t.items.length>0,c(`[data-full]`).hidden=t.items.length===0,!t.items.length)return;let i=t.fulfillment?.method||(s.querySelector(`input[name=method][value=delivery]`)?`delivery`:`pickup`);s.querySelectorAll(`input[name=method]`).forEach(e=>e.checked=e.value===i),c(`[data-zip-row]`).hidden=i!==`delivery`;let a=c(`input[name=zip]`);document.activeElement!==a&&(a.value=t.fulfillment?.zip||``),c(`input[name=coupon]`).value=t.coupon||``;let d=++u;s.classList.add(`is-loading`);let f=null;try{f=await e({...t,fulfillment:{method:i,zip:t.fulfillment?.zip}})}catch{f=null}if(d!==u)return;s.classList.remove(`is-loading`);let p=e=>f?.errors?.find(t=>t.index===e)?.error,m=0;c(`[data-lines]`).innerHTML=t.items.map((e,t)=>{let r=p(t),i=r?void 0:f?.lines?.[m++],a=Object.values(e.options||{}).join(` · `),s=e.lengthInches?`${o(e.lengthInches)} per piece`:``;return`<li class="cline${r?` cline--err`:``}" data-key="${l(e.key)}">
+          <a class="cline__img" href="${l(e.path)}">${e.image?`<img src="${l(e.image)}" alt="" loading="lazy">`:`<img src="/brand/symbol-reverse.svg" alt="" class="ph">`}</a>
+          <div class="cline__info">
+            <a href="${l(e.path)}"><strong>${l(e.title)}</strong></a>
+            <span>${l([a,s].filter(Boolean).join(` · `))}</span>
+            ${i?`<small>${e.unit===`linear_ft`?`${n(i.piecePrice)} per piece`:`${n(i.unitPrice)} each`}</small>`:``}
+            ${r?`<em>${l(r)}</em>`:``}
+          </div>
+          <div class="qty qty--sm">
+            <button type="button" data-q="-1" aria-label="Decrease">−</button>
+            <input type="number" min="1" value="${e.qty}" aria-label="${e.unit===`linear_ft`?`Pieces`:`Quantity`}">
+            <button type="button" data-q="1" aria-label="Increase">+</button>
+          </div>
+          <strong class="cline__total">${i?n(i.lineTotal):`—`}</strong>
+          <button type="button" class="cline__rm" data-rm aria-label="Remove ${l(e.title)}">×</button>
+        </li>`}).join(``);let h=c(`[data-err]`),g=c(`[data-go]`);if(!f||f.error){c(`[data-totals]`).innerHTML=``,h.textContent=f?.error||`We could not price your cart right now. Please try again or call us.`,h.hidden=!1,g.classList.add(`is-disabled`);return}let _=f.totals;c(`[data-totals]`).innerHTML=`
+      <dt>Subtotal</dt><dd>${n(_.subtotal)}</dd>
+      ${_.discount?`<dt>Discount${f.coupon.code?` (${l(f.coupon.code)})`:``}</dt><dd>−${n(_.discount)}</dd>`:``}
+      <dt>${i===`pickup`?`Pickup`:`Delivery${f.shipping.zone?` · ${l(f.shipping.zone)}`:``}`}</dt>
+      <dd>${f.shipping.ok?_.shipping?n(_.shipping):`Free`:`—`}</dd>
+      <dt>Estimated tax${f.tax.exempt?` (exempt)`:``}</dt><dd>${n(_.tax)}</dd>
+      <dt class="grand">Total</dt><dd class="grand">${n(_.total)}</dd>`;let v=c(`[data-coupon-msg]`);v.hidden=!f.coupon.code,v.textContent=f.coupon.error||(f.coupon.code?`Coupon ${f.coupon.code} applied.`:``),v.classList.toggle(`cart__msg--err`,!!f.coupon.error);let y=f.errors.length?`Fix the items marked above to continue.`:f.shipping.ok?``:f.shipping.error||``;h.textContent=y,h.hidden=!y,g.classList.toggle(`is-disabled`,!!y)}s.addEventListener(`click`,e=>{let n=e.target,r=n.closest(`[data-key]`);if(!r)return;let a=r.dataset.key;if(n.closest(`[data-rm]`))return i(a),d();let o=n.closest(`[data-q]`);if(o){let e=r.querySelector(`input`);t(a,Number(e.value)+Number(o.dataset.q)),d()}}),s.addEventListener(`change`,e=>{let n=e.target,i=n.closest(`[data-key]`);if(i&&n.type===`number`)return t(i.dataset.key,Number(n.value)),d();if(n.name===`method`||n.name===`zip`){let e=r();e.fulfillment={method:s.querySelector(`input[name=method]:checked`)?.value||`pickup`,zip:s.querySelector(`input[name=zip]`).value.trim()},a(e),d()}}),c(`[data-coupon]`).addEventListener(`submit`,e=>{e.preventDefault();let t=r();t.coupon=c(`input[name=coupon]`).value.trim()||void 0,a(t),d()}),c(`[data-go]`).addEventListener(`click`,e=>{e.currentTarget.classList.contains(`is-disabled`)&&e.preventDefault()}),d();
