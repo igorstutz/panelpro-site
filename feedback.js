@@ -3,6 +3,7 @@
  * Click "Add note", click any spot on the page, write the change and press "Save note".
  * Notes are stored in a Google Sheet through an Apps Script web app (data-endpoint on the <script> tag;
  * backend in docs/feedback-apps-script.gs). No login for the reviewer.
+ * "Notes" lists the notes of every page, grouped by page, with filters; clicking one goes to it.
  * Every note shows up as a numbered pin on its page/element: yellow = open, green = done
  * (Status column set to "done" in the sheet).
  * The team answers in the sheet's "Reply" column: on a "done" note it shows as "What we did"; with Status
@@ -77,6 +78,19 @@
     '.nf-panel .nf-t{display:block;font-weight:600;color:var(--nf-ink);margin:2px 0}' +
     '.nf-panel .nf-empty{padding:16px 14px;color:var(--nf-mut)}' +
     '.nf-panel label{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--nf-mut);cursor:pointer}' +
+    '.nf-panel{width:400px;max-height:min(72vh,640px);overflow-x:hidden}' +
+    '.nf-panel li button{box-sizing:border-box}' +
+    '.nf-panel header{flex-wrap:wrap}' +
+    '.nf-filters{display:flex;gap:6px;flex-wrap:wrap;width:100%}' +
+    '.nf-filters button{all:unset;cursor:pointer;padding:5px 10px;border-radius:999px;border:1px solid var(--nf-line);font-size:12px;font-weight:600;color:var(--nf-ink)}' +
+    '.nf-filters button[aria-pressed=true]{background:var(--nf-ink);border-color:var(--nf-ink);color:#fff}' +
+    '.nf-filters button:focus-visible{outline:2px solid var(--nf-y)}' +
+    '.nf-group{padding:4px 6px 6px}' +
+    '.nf-group + .nf-group{border-top:1px solid var(--nf-line)}' +
+    '.nf-group h5{margin:0;padding:10px 10px 4px;font:700 11px/1.3 system-ui,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:var(--nf-mut);display:flex;justify-content:space-between;gap:8px}' +
+    '.nf-group h5 em{font-style:normal;color:#b45309}' +
+    '.nf-group ul{padding:0}' +
+    '.nf-go{float:right;color:var(--nf-mut);font-size:12px;margin-left:8px}' +
     '.nf-pin--ask{background:#dc2626;color:#fff;animation:nf-pulse 1.6s ease-out infinite}' +
     '@keyframes nf-pulse{0%{box-shadow:0 2px 0 2px var(--nf-ink),0 0 0 0 rgba(220,38,38,.7)}100%{box-shadow:0 2px 0 2px var(--nf-ink),0 0 0 18px rgba(220,38,38,0)}}' +
     '.nf-tag--ask{background:#dc2626;color:#fff}' +
@@ -191,7 +205,7 @@
 
   // ---------- UI ----------
   var root, addBtn, listBtn, countEl, pinsLayer, hl, hint, pop, panel
-  var picking = false, notes = [], showPins = true, draftPin = null
+  var picking = false, notes = [], showPins = true, draftPin = null, loaded = false
 
   function build() {
     document.head.appendChild(h('style', { text: css }))
@@ -396,29 +410,67 @@
     })
   }
 
+  // nome legível da página a partir do caminho: /shop/metal-roofing/standing-seam-panel/ -> Shop › Metal Roofing › Standing Seam Panel
+  function pageLabel(p) {
+    if (!p || p === '/') return 'Home'
+    return p.split('/').filter(Boolean).map(function (s) {
+      return s.replace(/-/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase() })
+    }).join(' › ')
+  }
+  var FILTERS = [
+    ['all', 'All', function () { return true }],
+    ['ask', 'Questions', function (i) { return i.ask }],
+    ['open', 'Open', function (i) { return !i.done && !i.ask }],
+    ['done', 'Done', function (i) { return i.done }],
+  ]
+  var filter = store('nf_filter') || 'all'
+  function rank(i) { return i.ask ? 0 : i.done ? 2 : 1 }
+
   function togglePanel() { panel ? closePanel() : openPanel() }
   function closePanel() { if (panel) panel.remove(); panel = null; if (listBtn) listBtn.setAttribute('aria-expanded', 'false') }
+  // painel com as notas de TODAS as páginas, agrupadas por página (a atual primeiro); clicar leva até a nota
   function openPanel() {
     closePop()
-    var mine = here()
-    var others = notes.length - mine.length
-    var openN = mine.filter(function (i) { return !i.done }).length
+    var cur = pagePath()
+    var pass = (FILTERS.filter(function (f) { return f[0] === filter })[0] || FILTERS[0])[2]
+    var openN = notes.filter(function (i) { return !i.done }).length
     var toggle = h('input', { type: 'checkbox' })
     toggle.checked = showPins
     toggle.addEventListener('change', function () { showPins = toggle.checked; renderPins() })
-    var ul = h('ul')
-    mine.forEach(function (it) {
-      ul.appendChild(h('li', {}, [h('button', { type: 'button', onclick: function () { focusNote(it) } }, [
-        tagFor(it, true),
-        h('span', { class: 'nf-t', text: clean(it.ask ? it.reply : it.note, 140) }),
-        h('span', { class: 'nf-mut', text: it._pos ? it.user : 'Element not found on this page anymore' }),
-      ])]))
+    var chips = FILTERS.map(function (f) {
+      var n = notes.filter(f[2]).length
+      return h('button', { type: 'button', 'aria-pressed': String(filter === f[0]), onclick: function () { filter = f[0]; store('nf_filter', filter); closePanel(); openPanel() } }, [f[1] + ' ' + n])
     })
-    panel = h('div', { class: 'nf-panel nf-root', role: 'dialog', 'aria-label': 'Notes on this page' }, [
-      h('header', {}, [h('b', { text: 'This page · ' + openN + ' open' }), h('label', {}, [toggle, 'Show pins'])]),
-      mine.length ? ul : h('div', { class: 'nf-empty', text: 'No notes on this page yet. Use “Add note” to leave one.' }),
-      others > 0 ? h('div', { class: 'nf-empty', text: others + ' more note(s) on other pages.' }) : null,
-    ])
+    var groups = {}, order = []
+    notes.filter(pass).forEach(function (it) {
+      var p = it.meta.path || '/'
+      if (!groups[p]) { groups[p] = []; order.push(p) }
+      groups[p].push(it)
+    })
+    order.sort(function (a, b) { return (a === cur ? -1 : b === cur ? 1 : 0) || (a < b ? -1 : a > b ? 1 : 0) })
+    var body = order.map(function (p) {
+      var list = groups[p].sort(function (a, b) { return rank(a) - rank(b) || a.n - b.n })
+      var ul = h('ul')
+      list.forEach(function (it) {
+        var away = p !== cur
+        ul.appendChild(h('li', {}, [h('button', { type: 'button', title: away ? 'Go to ' + pageLabel(p) : 'Show on this page', onclick: function () {
+          if (!away) return focusNote(it, true)
+          closePanel()
+          location.href = hrefFor(it)
+        } }, [
+          away ? h('span', { class: 'nf-go', 'aria-hidden': 'true', text: 'Go →' }) : null,
+          tagFor(it, true),
+          it.ask || it.done ? h('span', { class: 'nf-mut', text: '#' + it.n }) : null,
+          h('span', { class: 'nf-t', text: clean(it.note, 140) }),
+          it.reply ? h('span', { class: 'nf-mut', text: (it.ask ? 'Question: ' : it.done ? 'Done: ' : 'Reply: ') + clean(it.reply, 110) }) : null,
+          !away && !it._pos ? h('span', { class: 'nf-mut', text: 'Element not found on this page anymore' }) : null,
+        ])]))
+      })
+      return h('div', { class: 'nf-group' }, [h('h5', {}, [pageLabel(p), p === cur ? h('em', { text: 'This page' }) : null]), ul])
+    })
+    panel = h('div', { class: 'nf-panel nf-root', role: 'dialog', 'aria-label': 'All review notes' }, [
+      h('header', {}, [h('b', { text: 'All notes · ' + openN + ' open' }), h('label', {}, [toggle, 'Show pins']), h('div', { class: 'nf-filters' }, chips)]),
+    ].concat(body.length ? body : [h('div', { class: 'nf-empty', text: !loaded ? 'Loading notes…' : notes.length ? 'No notes match this filter.' : 'No notes yet. Use “Add note” to leave one.' })]))
     document.body.appendChild(panel)
     listBtn.setAttribute('aria-expanded', 'true')
   }
@@ -426,7 +478,8 @@
     closePanel()
     showPins = true
     renderPins()
-    if (!it._pos) return
+    // elemento não existe mais nesta página: abre a nota no topo da tela mesmo assim
+    if (!it._pos) { if (open) showNote(it, scrollX + Math.max(12, innerWidth / 2 - 165), scrollY + 90); return }
     scrollTo({ top: Math.max(0, it._pos.y - innerHeight / 3), behavior: 'smooth' })
     if (it._pin) { it._pin.classList.remove('nf-flash'); void it._pin.offsetWidth; it._pin.classList.add('nf-flash') }
     if (open) setTimeout(function () { renderPins(); if (it._pos) showNote(it, it._pos.x, it._pos.y) }, 700)
@@ -462,16 +515,17 @@
   }
 
   function refreshCount() {
-    var openN = here().filter(function (i) { return !i.done }).length
-    countEl.textContent = String(openN)
+    var openAll = notes.filter(function (i) { return !i.done }).length
+    var openHere = here().filter(function (i) { return !i.done }).length
+    countEl.textContent = String(openAll)
     renderAsk()
-    countEl.title = openN + ' open on this page · ' + notes.length + ' total'
+    countEl.title = openAll + ' open on all pages · ' + openHere + ' on this page · ' + notes.length + ' total'
   }
 
   function init() {
     build()
     loadNotes().then(
-      function (l) { notes = l; refreshCount(); renderPins(); fromHash() },
+      function (l) { notes = l; loaded = true; refreshCount(); renderPins(); fromHash(); if (panel) { closePanel(); openPanel() } },
       function () { countEl.textContent = '!'; countEl.title = 'Could not load notes' },
     )
     // pins follow layout changes (fonts, images, scroll-in animations, resize)
