@@ -9,6 +9,7 @@
  * The team answers in the sheet's "Reply" column: on a "done" note it shows as "What we did"; with Status
  * "question" the pin turns red and a banner on every page points to it. The reviewer can reopen a done note
  * (or answer a question): the reply is saved as a new note and the original goes back to "open".
+ * Every note popup has Prev / Next ("Skip" on questions) to step through the notes of the same kind on all pages.
  */
 ;(function () {
   'use strict'
@@ -108,6 +109,9 @@
     '.nf-reply--done{background:#f0fdf4;border-color:#bbf7d0}.nf-reply--done b{color:#15803d}' +
     '.nf-reply--info{background:#f9fafb;border-color:var(--nf-line)}.nf-reply--info b{color:var(--nf-mut)}' +
     '.nf-row--split{justify-content:space-between}' +
+    '.nf-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--nf-line)}' +
+    '.nf-pop .nf-nav .nf-btn{padding:6px 10px;font-size:12px}' +
+    '.nf-pop .nf-btn--skip{background:#fef2f2;border-color:#fecaca;color:#b91c1c}' +
     '.nf-flash{animation:nf-flash 1.2s ease-out 2}' +
     '@keyframes nf-flash{0%{box-shadow:0 0 0 0 rgba(250,204,21,.9)}100%{box-shadow:0 0 0 18px rgba(250,204,21,0)}}'
 
@@ -355,6 +359,34 @@
   function tagFor(it, numbered) {
     return h('span', { class: 'nf-tag' + (it.done ? ' nf-tag--done' : it.ask ? ' nf-tag--ask' : ''), text: it.done ? 'Done' : it.ask ? 'Question for you' : numbered ? '#' + it.n : 'Open' })
   }
+  // navegação entre notas do mesmo tipo (perguntas, abertas ou feitas) em todas as páginas:
+  // o revisor pode pular uma pergunta que não sabe responder agora e seguir para a próxima
+  function kind(i) { return i.ask ? 'ask' : i.done ? 'done' : 'open' }
+  function siblings(it) {
+    var k = kind(it)
+    return notes.filter(function (i) { return kind(i) === k }).sort(function (a, b) {
+      var pa = a.meta.path || '/', pb = b.meta.path || '/'
+      return (pa < pb ? -1 : pa > pb ? 1 : 0) || a.n - b.n
+    })
+  }
+  function goTo(it) {
+    closePop()
+    if ((it.meta.path || '/') === pagePath()) return focusNote(it, true)
+    location.href = hrefFor(it)
+  }
+  function navRow(it) {
+    var list = siblings(it)
+    var i = list.indexOf(it)
+    if (list.length < 2 || i < 0) return null
+    var prev = list[(i - 1 + list.length) % list.length], next = list[(i + 1) % list.length]
+    var what = it.ask ? 'question' : it.done ? 'done note' : 'open note'
+    function where(o) { return (o.meta.path || '/') === pagePath() ? '' : ' · ' + pageLabel(o.meta.path) }
+    return h('div', { class: 'nf-nav' }, [
+      h('button', { class: 'nf-btn', type: 'button', title: 'Previous ' + what + ' (#' + prev.n + where(prev) + ')', onclick: function () { goTo(prev) } }, ['‹ Prev']),
+      h('span', { class: 'nf-mut', text: (i + 1) + ' of ' + list.length + ' ' + what + 's' }),
+      h('button', { class: 'nf-btn' + (it.ask ? ' nf-btn--skip' : ''), type: 'button', title: (it.ask ? 'Skip for now and go to the next ' : 'Next ') + what + ' (#' + next.n + where(next) + ')', onclick: function () { goTo(next) } }, [it.ask ? 'Skip · Next ›' : 'Next ›']),
+    ])
+  }
   function showNote(it, px, py) {
     var when = it.at ? new Date(it.at) : null
     var meta = h('small', { text: [it.user, when && !isNaN(when) ? when.toLocaleDateString('en-US') : ''].filter(Boolean).join(' · ') })
@@ -370,6 +402,7 @@
           h('span', { class: 'nf-mut', text: 'Your answer is saved as a new note.' }),
           el ? h('button', { class: 'nf-btn nf-btn--primary', type: 'button', onclick: reply }, ['Answer']) : null,
         ]),
+        navRow(it),
       ])
     if (it.done)
       return openPop(px, py, [
@@ -380,12 +413,14 @@
           meta,
           el ? h('button', { class: 'nf-btn', type: 'button', title: 'Add a reply and move this request back to open', onclick: reply }, ['Not quite? Reopen']) : null,
         ]),
+        navRow(it),
       ])
     openPop(px, py, [
       h('h4', {}, [tagFor(it), '#' + it.n]),
       h('p', { text: it.note }),
       it.reply ? h('div', { class: 'nf-reply nf-reply--info' }, [h('b', { text: 'Last reply from the web team' }), h('p', { text: it.reply })]) : null,
       meta,
+      navRow(it),
     ])
   }
 
