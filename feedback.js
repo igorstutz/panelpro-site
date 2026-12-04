@@ -9,7 +9,8 @@
  * The team answers in the sheet's "Reply" column: on a "done" note it shows as "What we did"; with Status
  * "question" the pin turns red and a banner on every page points to it. The reviewer can reopen a done note
  * (or answer a question): the reply is saved as a new note and the original goes back to "open".
- * Every note popup has Prev / Next ("Skip" on questions) to step through the notes of the same kind on all pages.
+ * Every note popup has Prev / Next ("Skip" on questions) to step through all pages: questions and open notes
+ * form one "to review" queue (questions first), done notes another.
  */
 ;(function () {
   'use strict'
@@ -359,15 +360,15 @@
   function tagFor(it, numbered) {
     return h('span', { class: 'nf-tag' + (it.done ? ' nf-tag--done' : it.ask ? ' nf-tag--ask' : ''), text: it.done ? 'Done' : it.ask ? 'Question for you' : numbered ? '#' + it.n : 'Open' })
   }
-  // navegação entre notas do mesmo tipo (perguntas, abertas ou feitas) em todas as páginas:
-  // o revisor pode pular uma pergunta que não sabe responder agora e seguir para a próxima
-  function kind(i) { return i.ask ? 'ask' : i.done ? 'done' : 'open' }
+  // navegação entre notas: perguntas e notas abertas formam uma fila só ("to review", perguntas primeiro);
+  // as feitas, outra. O revisor pode pular uma pergunta que não sabe responder agora e seguir para a próxima
+  function byPage(a, b) {
+    var pa = a.meta.path || '/', pb = b.meta.path || '/'
+    return (pa < pb ? -1 : pa > pb ? 1 : 0) || a.n - b.n
+  }
   function siblings(it) {
-    var k = kind(it)
-    return notes.filter(function (i) { return kind(i) === k }).sort(function (a, b) {
-      var pa = a.meta.path || '/', pb = b.meta.path || '/'
-      return (pa < pb ? -1 : pa > pb ? 1 : 0) || a.n - b.n
-    })
+    if (it.done) return notes.filter(function (i) { return i.done }).sort(byPage)
+    return notes.filter(function (i) { return !i.done }).sort(function (a, b) { return (b.ask ? 1 : 0) - (a.ask ? 1 : 0) || byPage(a, b) })
   }
   function goTo(it) {
     closePop()
@@ -379,12 +380,12 @@
     var i = list.indexOf(it)
     if (list.length < 2 || i < 0) return null
     var prev = list[(i - 1 + list.length) % list.length], next = list[(i + 1) % list.length]
-    var what = it.ask ? 'question' : it.done ? 'done note' : 'open note'
     function where(o) { return (o.meta.path || '/') === pagePath() ? '' : ' · ' + pageLabel(o.meta.path) }
+    function name(o) { return (o.ask ? 'question' : 'note') + ' #' + o.n + where(o) }
     return h('div', { class: 'nf-nav' }, [
-      h('button', { class: 'nf-btn', type: 'button', title: 'Previous ' + what + ' (#' + prev.n + where(prev) + ')', onclick: function () { goTo(prev) } }, ['‹ Prev']),
-      h('span', { class: 'nf-mut', text: (i + 1) + ' of ' + list.length + ' ' + what + 's' }),
-      h('button', { class: 'nf-btn' + (it.ask ? ' nf-btn--skip' : ''), type: 'button', title: (it.ask ? 'Skip for now and go to the next ' : 'Next ') + what + ' (#' + next.n + where(next) + ')', onclick: function () { goTo(next) } }, [it.ask ? 'Skip · Next ›' : 'Next ›']),
+      h('button', { class: 'nf-btn', type: 'button', title: 'Previous: ' + name(prev), onclick: function () { goTo(prev) } }, ['‹ Prev']),
+      h('span', { class: 'nf-mut', text: (i + 1) + ' of ' + list.length + (it.done ? ' done' : ' to review') }),
+      h('button', { class: 'nf-btn' + (it.ask ? ' nf-btn--skip' : ''), type: 'button', title: (it.ask ? 'Skip for now. Next: ' : 'Next: ') + name(next), onclick: function () { goTo(next) } }, [it.ask ? 'Skip · Next ›' : 'Next ›']),
     ])
   }
   function showNote(it, px, py) {
