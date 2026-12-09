@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
-<url><loc>https://panelprometalsupply.com/contact/</loc><lastmod>2026-12-09T14:36:29.987Z</lastmod><priority>0.7</priority><image:image><image:loc>https://igorstutz.github.io/panelpro-site/_astro/team-metal-pallet_14EHl7.jpeg</image:loc></image:image></url>
-<url><loc>https://panelprometalsupply.com/</loc><lastmod>2026-12-09T14:36:30.742Z</lastmod><priority>1.0</priority><image:image><image:loc>https://igorstutz.github.io/panelpro-site/_astro/roll-forming-machine_Z2ugAe4.jpeg</image:loc></image:image></url>
-<url><loc>https://panelprometalsupply.com/colors/</loc><lastmod>2026-12-09T14:36:29.534Z</lastmod><priority>0.7</priority><image:image><image:loc>https://igorstutz.github.io/panelpro-site/_astro/neighborhood-aerial_Zt1quq.jpeg</image:loc></image:image></url>
-<url><loc>https://panelprometalsupply.com/shop/metal-roofing/</loc><lastmod>2026-12-09T14:36:28.055Z</lastmod><priority>0.6</priority></url>
-<url><loc>https://panelprometalsupply.com/shop/siding/</loc><lastmod>2026-12-09T14:36:28.223Z</lastmod><priority>0.6</priority></url>
-<url><loc>https://panelprometalsupply.com/shop/gutters/</loc><lastmod>2026-12-09T14:36:28.365Z</lastmod><priority>0.6</priority></url>
-<url><loc>https://panelprometalsupply.com/shop/soffit-fascia/</loc><lastmod>2026-12-09T14:36:28.497Z</lastmod><priority>0.6</priority></url>
-<url><loc>https://panelprometalsupply.com/shop/accessories/</loc><lastmod>2026-12-09T14:36:28.611Z</lastmod><priority>0.6</priority></url>
-<url><loc>https://panelprometalsupply.com/shop/standard-trims/</loc><lastmod>2026-12-09T14:36:29.041Z</lastmod><priority>0.6</priority></url>
-<url><loc>https://panelprometalsupply.com/shop/custom-trim/</loc><lastmod>2026-12-09T14:36:30.163Z</lastmod><priority>0.6</priority></url>
+<url><loc>https://panelprometalsupply.com/contact/</loc><lastmod>2026-12-09T14:54:57.539Z</lastmod><priority>0.7</priority><image:image><image:loc>https://igorstutz.github.io/panelpro-site/_astro/team-metal-pallet_14EHl7.jpeg</image:loc></image:image></url>
+<url><loc>https://panelprometalsupply.com/</loc><lastmod>2026-12-09T14:54:58.282Z</lastmod><priority>1.0</priority><image:image><image:loc>https://igorstutz.github.io/panelpro-site/_astro/roll-forming-machine_Z2ugAe4.jpeg</image:loc></image:image></url>
+<url><loc>https://panelprometalsupply.com/colors/</loc><lastmod>2026-12-09T14:54:57.020Z</lastmod><priority>0.7</priority><image:image><image:loc>https://igorstutz.github.io/panelpro-site/_astro/neighborhood-aerial_Zt1quq.jpeg</image:loc></image:image></url>
+<url><loc>https://panelprometalsupply.com/shop/metal-roofing/</loc><lastmod>2026-12-09T14:54:54.129Z</lastmod><priority>0.6</priority></url>
+<url><loc>https://panelprometalsupply.com/shop/siding/</loc><lastmod>2026-12-09T14:54:54.508Z</lastmod><priority>0.6</priority></url>
+<url><loc>https://panelprometalsupply.com/shop/gutters/</loc><lastmod>2026-12-09T14:54:54.811Z</lastmod><priority>0.6</priority></url>
+<url><loc>https://panelprometalsupply.com/shop/soffit-fascia/</loc><lastmod>2026-12-09T14:54:55.129Z</lastmod><priority>0.6</priority></url>
+<url><loc>https://panelprometalsupply.com/shop/accessories/</loc><lastmod>2026-12-09T14:54:55.393Z</lastmod><priority>0.6</priority></url>
+<url><loc>https://panelprometalsupply.com/shop/standard-trims/</loc><lastmod>2026-12-09T14:54:56.357Z</lastmod><priority>0.6</priority></url>
+<url><loc>https://panelprometalsupply.com/shop/custom-trim/</loc><lastmod>2026-12-09T14:54:57.702Z</lastmod><priority>0.6</priority></url>
 <url><loc>https://panelprometalsupply.com/shop/gutters/7-box-gutter-hanger-18-ga/</loc><lastmod>2026-12-09T14:36:54.808Z</lastmod><priority>0.6</priority></url>
 <url><loc>https://panelprometalsupply.com/shop/accessories/965-roof-shield-65-granulated-1-95-sq/</loc><lastmod>2026-12-09T14:36:55.170Z</lastmod><priority>0.6</priority></url>
 <url><loc>https://panelprometalsupply.com/shop/accessories/967-poly-pro-high-temp-smooth-1-95-sq/</loc><lastmod>2026-12-09T14:36:55.537Z</lastmod><priority>0.6</priority></url>
@@ -56,4 +56,5 @@
 <url><loc>https://panelprometalsupply.com/shop/standard-trims/z-bar-rake-10-2/</loc><lastmod>2026-12-09T14:37:03.732Z</lastmod><priority>0.6</priority></url>
 <url><loc>https://panelprometalsupply.com/shop/standard-trims/z-flashing-10-2/</loc><lastmod>2026-12-09T14:37:03.870Z</lastmod><priority>0.6</priority></url>
 <url><loc>https://panelprometalsupply.com/shop/standard-trims/coping-cap/</loc><lastmod>2026-12-09T14:37:04.031Z</lastmod><priority>0.6</priority></url>
+<url><loc>https://panelprometalsupply.com/trim-builder/</loc><priority>0.7</priority></url>
 </urlset>
